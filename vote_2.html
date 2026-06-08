@@ -1,0 +1,307 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Catalog Vote — Grid</title>
+  <style>
+    :root{
+      --bg:#070a12; --panel:#0c1222; --panel2:#0b0f1c; --text:#eef3ff; --muted:#a8b3d6;
+      --border:rgba(255,255,255,.08); --accent:#4fa3ff; --ok:#42d287; --bad:#ff6b6b;
+    }
+    *{box-sizing:border-box}
+    body{margin:0;font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,Arial;background:radial-gradient(1200px 600px at 15% -10%,rgba(79,163,255,.22),transparent 60%),linear-gradient(180deg,var(--bg),#070b16);color:var(--text)}
+    .wrap{max-width:1280px;margin:0 auto;padding:18px}
+    header{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+    h1{font-size:18px;margin:0}
+    .sub{color:var(--muted);font-size:13px;line-height:1.3;margin-top:2px}
+    .bar{margin-left:auto;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+    .input{background:rgba(255,255,255,.03);border:1px solid var(--border);color:var(--text);padding:10px 12px;border-radius:12px;min-width:260px;outline:none}
+    .pill{display:inline-flex;gap:8px;align-items:center;padding:8px 10px;border:1px solid var(--border);border-radius:999px;background:rgba(255,255,255,.02);color:var(--muted);font-size:13px}
+    .toolbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:12px}
+    .btnSmall{border:1px solid var(--border);background:rgba(255,255,255,.02);color:var(--text);padding:10px 12px;border-radius:12px;cursor:pointer;font-weight:800}
+    .btnSmall:disabled{opacity:.5;cursor:not-allowed}
+
+    .grid{display:grid;gap:12px;margin-top:14px;grid-template-columns:repeat(4,minmax(0,1fr))}
+    @media (max-width:1200px){.grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+    @media (max-width:860px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.input{min-width:220px}}
+    @media (max-width:520px){.grid{grid-template-columns:1fr}.input{min-width:0;width:100%}}
+
+    .card{border:1px solid var(--border);border-radius:18px;background:linear-gradient(180deg,rgba(255,255,255,.03),rgba(255,255,255,.015));overflow:hidden;display:flex;flex-direction:column}
+    .imgWrap{position:relative;background:linear-gradient(180deg,var(--panel),var(--panel2));display:flex;align-items:center;justify-content:center;min-height:260px}
+    .imgWrap img{width:100%;height:260px;object-fit:contain;display:block}
+    .tag{position:absolute;left:10px;top:10px;padding:7px 10px;border-radius:999px;border:1px solid var(--border);background:rgba(0,0,0,.35);backdrop-filter:blur(6px);font-weight:900;font-size:12px}
+    .toggle{position:absolute;right:10px;top:10px;border:1px solid var(--border);background:rgba(0,0,0,.35);color:var(--text);width:40px;height:40px;border-radius:14px;cursor:pointer;font-weight:900}
+    .meta{padding:12px 12px 10px;display:flex;gap:10px;align-items:flex-start;justify-content:space-between}
+    .part{font-weight:950;letter-spacing:.2px}
+    .group{color:var(--muted);font-size:13px;margin-top:2px}
+    .voteRow{display:flex;gap:8px;padding:0 12px 12px}
+    .vote{flex:1;border:0;border-radius:14px;padding:10px 10px;font-weight:950;cursor:pointer}
+    .vote.like{background:linear-gradient(90deg,var(--ok),#22bb6b);color:#041a0e}
+    .vote.dislike{background:linear-gradient(90deg,var(--bad),#ff4d4d);color:#200606}
+    .vote.skip{background:linear-gradient(90deg,#a8b3d6,#7f8bb4);color:#061027}
+    .vote:disabled{opacity:.45;cursor:not-allowed}
+    .vstate{padding:0 12px 12px;color:var(--muted);font-size:12px;min-height:16px}
+
+    .toast{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);background:rgba(0,0,0,.55);border:1px solid var(--border);color:var(--text);padding:10px 12px;border-radius:12px;display:none;max-width:min(780px,92%)}
+    .toast.show{display:block}
+    .small{color:var(--muted);font-size:13px}
+    code{color:#dbe7ff}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>Каталог — голосование (сетка)</h1>
+        <div class="sub">Показаны <b>все модели</b>. На карточке кнопка <b>→</b> переключает картинку <b>Product ↔ Colors</b>. Голос: Like/Dislike/Skip.</div>
+      </div>
+      <div class="bar">
+        <input id="name" class="input" placeholder="Имя (обязательно)" />
+        <div class="pill" id="progress">0</div>
+        <div class="pill" id="status">Загрузка…</div>
+      </div>
+    </header>
+
+    <div class="toolbar">
+      <button id="showAllProduct" class="btnSmall">Показать всем Product</button>
+      <button id="showAllColors" class="btnSmall">Показать всем Colors</button>
+      <button id="reload" class="btnSmall">Перечитать manifest</button>
+      <div class="small">
+        Данные: <code>output/manifest.json</code>. Картинки: <code>output/products/</code>, <code>output/colors/</code>.
+        Сохранение: Google Apps Script.
+      </div>
+    </div>
+
+    <div id="grid" class="grid"></div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    // ====== CONFIG ======
+    const MANIFEST = 'output/manifest.json';
+    const PRODUCT_DIR = 'output/products/';
+    const COLOR_DIR = 'output/colors/';
+
+    // Your Google Apps Script Web App URL
+    const APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbz5MbUzOzXnaY1JIbXcWZnIxEIr6qTYV-tLubsG3Cpnoo_fYDoIAGCjRZkRgqbnmUblUQ/exec';
+
+    // If you enabled secret check in Code.gs, set the same string here.
+    // If you don't use a secret, set to '' and remove secret validation in Code.gs.
+    const SHARED_SECRET = 'Mommy123';
+
+    // ====== UI ======
+    const grid = document.getElementById('grid');
+    const nameEl = document.getElementById('name');
+    const progressEl = document.getElementById('progress');
+    const statusEl = document.getElementById('status');
+    const toast = document.getElementById('toast');
+
+    const showAllProductBtn = document.getElementById('showAllProduct');
+    const showAllColorsBtn = document.getElementById('showAllColors');
+    const reloadBtn = document.getElementById('reload');
+
+    // ====== STATE ======
+    let items = [];
+    const viewState = new Map(); // part_no -> 0 product / 1 colors
+
+    function toastMsg(msg){
+      toast.textContent = msg;
+      toast.classList.add('show');
+      clearTimeout(toast._t);
+      toast._t = setTimeout(()=>toast.classList.remove('show'), 2200);
+    }
+
+    function fallback(label, kind){
+      return `https://placehold.co/1200x800/0c1222/eef3ff?text=${encodeURIComponent((label||'item')+' '+kind)}`;
+    }
+
+    function canVote(){
+      return (nameEl.value || '').trim().length > 0;
+    }
+
+    function setButtonsEnabled(){
+      const ok = canVote() && items.length > 0;
+      document.querySelectorAll('button.vote').forEach(b=>b.disabled = !ok);
+    }
+
+    function render(){
+      progressEl.textContent = `${items.length} items`;
+      if(!items.length){
+        grid.innerHTML = '<div class="small">Нет данных. Проверь output/manifest.json и запуск через локальный сервер.</div>';
+        setButtonsEnabled();
+        return;
+      }
+
+      grid.innerHTML = items.map(it => {
+        const part = it.part_no || '';
+        const key = String(part);
+        const view = viewState.get(key) ?? 0;
+        const tag = view===0 ? 'PRODUCT' : 'COLORS';
+
+        const pFile = it.product_image_file || '';
+        const cFile = it.color_image_file || '';
+        const src = view===0
+          ? (pFile ? (PRODUCT_DIR + pFile) : fallback(part, 'product'))
+          : (cFile ? (COLOR_DIR + cFile) : fallback(part, 'colors'));
+
+        return `
+          <article class="card" data-part="${escapeAttr(key)}">
+            <div class="imgWrap">
+              <span class="tag" data-role="tag">${tag}</span>
+              <button class="toggle" data-role="toggle" aria-label="Toggle image">→</button>
+              <img data-role="img" src="${escapeAttr(src)}" alt="${escapeAttr(part)}" loading="lazy" />
+            </div>
+            <div class="meta">
+              <div>
+                <div class="part">${escapeHtml(part)}</div>
+                <div class="group">${escapeHtml(it.model_group || '')}</div>
+              </div>
+            </div>
+            <div class="voteRow">
+              <button class="vote like" data-role="vote" data-vote="like">Like</button>
+              <button class="vote dislike" data-role="vote" data-vote="dislike">Dislike</button>
+              <button class="vote skip" data-role="vote" data-vote="skip">Skip</button>
+            </div>
+            <div class="vstate" data-role="vstate"></div>
+          </article>
+        `;
+      }).join('');
+
+      setButtonsEnabled();
+    }
+
+    function updateCardImage(card){
+      const part = card.getAttribute('data-part');
+      const it = items.find(x => String(x.part_no) === String(part));
+      if(!it) return;
+
+      const view = viewState.get(String(part)) ?? 0;
+      const tagEl = card.querySelector('[data-role="tag"]');
+      const imgEl = card.querySelector('[data-role="img"]');
+
+      const src = view===0
+        ? (it.product_image_file ? (PRODUCT_DIR + it.product_image_file) : fallback(it.part_no,'product'))
+        : (it.color_image_file ? (COLOR_DIR + it.color_image_file) : fallback(it.part_no,'colors'));
+
+      tagEl.textContent = view===0 ? 'PRODUCT' : 'COLORS';
+      imgEl.onerror = () => {
+        imgEl.onerror = null;
+        imgEl.src = fallback(it.part_no, view===0 ? 'product' : 'colors');
+      };
+      imgEl.src = src;
+    }
+
+    async function sendVote(part, vote){
+      const participant = (nameEl.value || '').trim();
+      if(!participant){ toastMsg('Введите имя перед голосованием'); setButtonsEnabled(); return; }
+      const it = items.find(x => String(x.part_no) === String(part));
+      if(!it){ toastMsg('Не найден item'); return; }
+
+      const payload = {
+        secret: SHARED_SECRET,
+        participant,
+        part_no: it.part_no,
+        model_group: it.model_group || '',
+        vote,
+        ts: new Date().toISOString(),
+        product_image_file: it.product_image_file || '',
+        color_image_file: it.color_image_file || '',
+        user_agent: navigator.userAgent
+      };
+
+      try{
+        // CORS workaround: avoid preflight by sending text/plain + no-cors.
+        // Response becomes opaque; we can't read ok/error from the browser.
+        await fetch(APPS_SCRIPT_URL, {
+          method: 'POST',
+          mode: 'no-cors',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify(payload)
+        });
+
+        const card = document.querySelector(`article.card[data-part="${cssEscape(part)}"]`);
+        if(card){
+          const vs = card.querySelector('[data-role="vstate"]');
+          if(vs) vs.textContent = `Sent: ${vote} (${participant})`;
+        }
+        statusEl.textContent = 'Отправлено';
+        toastMsg(`Голос отправлен: ${part} → ${vote}`);
+      }catch(e){
+        statusEl.textContent = 'Ошибка отправки';
+        toastMsg('Не удалось отправить в Google Sheets. Проверь Deploy URL и доступ (Anyone).');
+      }
+    }
+
+    // Event delegation for grid
+    grid.addEventListener('click', (e)=>{
+      const card = e.target.closest('article.card');
+      if(!card) return;
+
+      const part = card.getAttribute('data-part');
+
+      if(e.target && e.target.matches('[data-role="toggle"]')){
+        const cur = viewState.get(String(part)) ?? 0;
+        viewState.set(String(part), cur===0 ? 1 : 0);
+        updateCardImage(card);
+        return;
+      }
+
+      if(e.target && e.target.matches('button.vote')){
+        const vote = e.target.getAttribute('data-vote');
+        sendVote(part, vote);
+        return;
+      }
+    });
+
+    // Bulk view buttons
+    showAllProductBtn.addEventListener('click', ()=>{
+      items.forEach(it=>viewState.set(String(it.part_no), 0));
+      document.querySelectorAll('article.card').forEach(updateCardImage);
+    });
+
+    showAllColorsBtn.addEventListener('click', ()=>{
+      items.forEach(it=>viewState.set(String(it.part_no), 1));
+      document.querySelectorAll('article.card').forEach(updateCardImage);
+    });
+
+    nameEl.addEventListener('input', ()=>setButtonsEnabled());
+    reloadBtn.addEventListener('click', ()=>load());
+
+    async function load(){
+      statusEl.textContent = 'Загрузка…';
+      try{
+        const res = await fetch(MANIFEST, {cache:'no-store'});
+        if(!res.ok) throw new Error('manifest not found');
+        const data = await res.json();
+        items = Array.isArray(data) ? data : (Array.isArray(data.items) ? data.items : []);
+        items = items.filter(x=>x && x.part_no);
+
+        items.forEach(it=>{ if(!viewState.has(String(it.part_no))) viewState.set(String(it.part_no), 0); });
+
+        statusEl.textContent = items.length ? 'Готово' : 'Пусто';
+        render();
+      }catch(e){
+        statusEl.textContent = 'Ошибка';
+        grid.innerHTML = '<div class="small">Не удалось загрузить output/manifest.json. Открой страницу через локальный сервер и проверь пути.</div>';
+      }
+      setButtonsEnabled();
+    }
+
+    // Utilities
+    function escapeHtml(s){
+      return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+    }
+    function escapeAttr(s){
+      return String(s ?? '').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
+    }
+    function cssEscape(s){
+      // minimal CSS escape for attribute selector
+      return String(s).replace(/\\/g,'\\\\').replace(/"/g,'\\"');
+    }
+
+    load();
+  </script>
+</body>
+</html>
